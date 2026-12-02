@@ -174,8 +174,19 @@ class ManageHandler:
         announce_channel = interaction.guild.get_channel(config.KP.Announce_ID)
         if announce_channel is None:
             raise RuntimeError(f"KP announce channel not found: {config.KP.Announce_ID}")
-        await announce_channel.send(embed=self.handlers.embed.get(EmbedType.KP_TO_CONFIRM, thread=interaction.channel.mention, user=interaction.user.mention),
-                                    view=self.handlers.buttons.kp_to_confirm_view)
+
+        recruiter_ping = f"<@&{config.KP.Recruiter_Role}>"
+        await announce_channel.send(
+            content=recruiter_ping,
+            embed=self.handlers.embed.get(
+                EmbedType.KP_TO_CONFIRM,
+                thread=interaction.channel.mention,
+                user=interaction.user.mention
+            ),
+            view=self.handlers.buttons.kp_to_confirm_view,
+            allowed_mentions=discord.AllowedMentions(roles=True)
+        )
+
         parent_channel = interaction.guild.get_channel(config.KP.Channel_ID)
         if parent_channel is None:
             raise RuntimeError(f"KP parent channel not found: {config.KP.Channel_ID}")
@@ -206,7 +217,7 @@ class ManageHandler:
         emb = interaction.message.embeds[0]
         thread = await resolve_kp_thread_from_mention(interaction.guild, emb.description)
         if thread is None:
-            await interaction.followup.send("Nie udało się znaleźć wątku KP do zamknięcia.", ephemeral=True)
+            await interaction.followup.send("Nie udało się znaleźć wątku KP.", ephemeral=True)
             logger.error(
                 "KP review message points to a missing thread reviewer_id=%s message_id=%s",
                 interaction.user.id,
@@ -216,6 +227,54 @@ class ManageHandler:
 
         if custom_id == "kp_to_confirm":
             await thread.send(embed=self.handlers.embed.get(EmbedType.KP_STATUS, status="Zatwierdzona"))
+
+            # Nadaj / zabierz role właścicielowi KP
+            owner_id = self.handlers.repository.owner_for_thread(thread.id)
+            if owner_id is not None:
+                member = interaction.guild.get_member(owner_id)
+                if member is None:
+                    try:
+                        member = await interaction.guild.fetch_member(owner_id)
+                    except discord.HTTPException:
+                        member = None
+                        logger.warning("Nie udało się pobrać członka owner_id=%s przy zatwierdzaniu KP", owner_id)
+
+                if member is not None:
+                    roles_to_add = []
+                    for role_id in getattr(config.KP, "Approved_Roles", []):
+                        role = interaction.guild.get_role(int(role_id))
+                        if role and role not in member.roles:
+                            roles_to_add.append(role)
+
+                    role_to_remove = None
+                    remove_id = getattr(config.KP, "Remove_On_Approve", None)
+                    if remove_id:
+                        role_to_remove = interaction.guild.get_role(int(remove_id))
+
+                    try:
+                        if roles_to_add:
+                            await member.add_roles(*roles_to_add, reason="KP zatwierdzona")
+                        if role_to_remove and role_to_remove in member.roles:
+                            await member.remove_roles(role_to_remove, reason="KP zatwierdzona")
+                        log_action(
+                            "kp_roles_updated",
+                            interaction,
+                            thread_id=thread.id,
+                            owner_id=owner_id,
+                            added=[r.id for r in roles_to_add],
+                            removed=role_to_remove.id if role_to_remove else None,
+                        )
+                    except discord.HTTPException:
+                        logger.exception(
+                            "Nie udało się zaktualizować ról przy zatwierdzaniu KP owner_id=%s thread_id=%s",
+                            owner_id,
+                            thread.id,
+                        )
+                else:
+                    logger.warning("Brak membera dla owner_id=%s – pomijam nadawanie ról", owner_id)
+            else:
+                logger.warning("Brak owner_id dla thread_id=%s w repozytorium", thread.id)
+
         elif custom_id == "kp_to_confirm_reject":
             await thread.send(embed=self.handlers.embed.get(EmbedType.KP_STATUS, status="Odrzucona"))
 
@@ -230,14 +289,12 @@ class ManageHandler:
         )
 
         try:
-            if custom_id == "kp_to_confirm":
-                # Zatwierdzenie: zamykamy i blokujemy wątek
-                await thread.edit(archived=True, locked=True)
-            else:
-                # Odrzucenie: tylko blokujemy pisanie, nie zamykamy (nie archiwizujemy)
-                await thread.edit(locked=True)
+            # Nie archiwizujemy. Na approve i reject tylko blokujemy (żeby nikt już nie grzebał).
+            # Jak nawet to będzie za dużo – można wyrzucić locked=True.
+            await thread.edit(locked=True, archived=False)
         except discord.HTTPException:
             logger.exception("Failed to update reviewed KP thread thread_id=%s", thread.id)
+
         log_action(
             "kp_review_completed",
             interaction,

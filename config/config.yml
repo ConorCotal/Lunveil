@@ -16,6 +16,12 @@ KP:
   Recruiter_Role: 1445019084474552440
   Thread_Name: "KP | {title}"
 
+  # Role nadawane / zabierane przy zatwierdzeniu KP
+  Approved_Roles:
+    - 1412751669560872970
+    - 1500200496718151730
+  Remove_On_Approve: 1570684587879698512
+
   Messages:
     sending_panel: "Wysyłam panel.."
     dont_have_kp: "Nie masz żadnej KP do edycji."
@@ -89,7 +95,16 @@ KP:
 
     KP_TO_CONFIRM:
       title: "KP do zatwierdzenia"
-      description: "{thread} KP stworzona przez {user} oczekuje na zatwierdzenie."
+      description: |
+        {thread} KP stworzona przez {user} oczekuje na zatwierdzenie.
+
+        **Zanim klikniesz „Zatwierdź” – checklista:**
+        • Karta zgodna z zasadami z <#1401899629435551764>
+        • Historia **musi** kończyć się wyrwą (final statement)
+        • Jak jest coś o „obudzeniu się w nowym świecie” → **usuwasz**. Ostatnie co postać widzi/słyszy/czuje to wyrwa.
+        • Gracz wszedł na serwer i się zarejestrował
+        • Wpisujesz do tabelki: https://docs.google.com/spreadsheets/d/1kbs4ZZRq0YJRS02GTkQH1VUc5LXEIYJbowXCXTnw5AU/edit?usp=sharing
+        • Wysyłasz graczowi statystyki (templatka poniżej)
       color: INFO
 
     KP_STATUS:
