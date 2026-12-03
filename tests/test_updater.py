@@ -2,10 +2,12 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import call, patch
 
 from cogs.Updater.module import (
     UpdateError,
     _create_backup,
+    _stash_local_changes,
     _validate_git_repository,
 )
 
@@ -57,6 +59,44 @@ class ValidateGitRepositoryTests(unittest.TestCase):
                 _validate_git_repository("git", repository)
 
             self.assertIn("brak katalogu .git", str(context.exception))
+
+
+class StashLocalChangesTests(unittest.TestCase):
+    @patch("cogs.Updater.module._run_git")
+    def test_stashes_tracked_changes_before_update(self, run_git):
+        run_git.return_value = " M cogs/Updater/module.py"
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            stashed = _stash_local_changes("git", Path(temporary_directory))
+
+        self.assertTrue(stashed)
+        self.assertEqual(
+            run_git.call_args_list[0],
+            call(
+                "git",
+                Path(temporary_directory),
+                "status",
+                "--porcelain",
+                "--untracked-files=no",
+            ),
+        )
+        self.assertEqual(run_git.call_args[0][2:6], ("stash", "push", "--quiet", "-m"))
+
+    @patch("cogs.Updater.module._run_git")
+    def test_does_not_create_stash_when_worktree_is_clean(self, run_git):
+        run_git.return_value = ""
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            stashed = _stash_local_changes("git", Path(temporary_directory))
+
+        self.assertFalse(stashed)
+        run_git.assert_called_once_with(
+            "git",
+            Path(temporary_directory),
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+        )
 
 
 if __name__ == "__main__":

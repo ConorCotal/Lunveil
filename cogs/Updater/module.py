@@ -34,6 +34,7 @@ class UpdateResult:
     commit: str
     updated: bool
     requirements_changed: bool
+    local_changes_stashed: bool = False
 
 
 def _find_git_executable() -> str:
@@ -104,6 +105,34 @@ def _validate_git_repository(git: str, repository: Path) -> None:
         raise UpdateError(f"Folder {repository} nie jest repozytorium Git.")
 
 
+def _stash_local_changes(git: str, repository: Path) -> bool:
+    status = _run_git(
+        git,
+        repository,
+        "status",
+        "--porcelain",
+        "--untracked-files=no",
+    )
+    if not status:
+        return False
+
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
+    _run_git(
+        git,
+        repository,
+        "stash",
+        "push",
+        "--quiet",
+        "-m",
+        f"Lunveil updater local changes {timestamp}",
+    )
+    return True
+
+
+def _restore_stashed_changes(git: str, repository: Path) -> None:
+    _run_git(git, repository, "stash", "pop", "--index")
+
+
 def _prune_backups(backup_directory: Path) -> None:
     backups = sorted(
         backup_directory.glob("bot-backup-*.zip"),
@@ -162,6 +191,7 @@ def _update_repository() -> UpdateResult:
     git = _find_git_executable()
     _validate_git_repository(git, repository)
     backup = _create_backup(repository)
+    local_changes_stashed = False
 
     try:
         branch = _run_git(git, repository, "branch", "--show-current")
@@ -171,6 +201,7 @@ def _update_repository() -> UpdateResult:
             )
 
         current_commit = _run_git(git, repository, "rev-parse", "HEAD")
+        local_changes_stashed = _stash_local_changes(git, repository)
         _run_git(
             git,
             repository,
@@ -182,6 +213,9 @@ def _update_repository() -> UpdateResult:
         )
         target_commit = _run_git(git, repository, "rev-parse", "FETCH_HEAD")
         if target_commit == current_commit:
+            if local_changes_stashed:
+                _restore_stashed_changes(git, repository)
+                local_changes_stashed = False
             return UpdateResult(backup.name, current_commit, False, False)
 
         changed_files = _run_git(
@@ -195,8 +229,21 @@ def _update_repository() -> UpdateResult:
         )
         _run_git(git, repository, "merge", "--ff-only", "--no-edit", "FETCH_HEAD")
     except UpdateError as error:
+        restore_error = None
+        if local_changes_stashed:
+            try:
+                _restore_stashed_changes(git, repository)
+            except UpdateError as stash_error:
+                restore_error = stash_error
+
+        message = f"Kopia utworzona: {backup.name}. Aktualizacja przerwana: {error}"
+        if restore_error:
+            message += (
+                " Lokalne zmiany pozostały zachowane w Git stash, "
+                f"ale nie udało się ich przywrócić: {restore_error}"
+            )
         raise UpdateError(
-            f"Kopia utworzona: {backup.name}. Aktualizacja przerwana: {error}"
+            message
         ) from error
 
     return UpdateResult(
@@ -204,6 +251,7 @@ def _update_repository() -> UpdateResult:
         commit=target_commit,
         updated=True,
         requirements_changed=bool(changed_files),
+        local_changes_stashed=local_changes_stashed,
     )
 
 
@@ -255,6 +303,11 @@ class Updater(commands.Cog):
             message += (
                 "\nZmieniono `requirements.txt`; przed restartem zainstaluj zależności: "
                 r"`.\.venv\Scripts\python.exe -m pip install -r requirements.txt`."
+            )
+        if result.local_changes_stashed:
+            message += (
+                "\nLokalne zmiany śledzonych plików zachowano w Git stash; "
+                "nie zostały nałożone na pobrany kod."
             )
 
         await interaction.followup.send(message, ephemeral=True)
