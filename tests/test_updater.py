@@ -3,7 +3,11 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from cogs.Updater.module import _create_backup
+from cogs.Updater.module import (
+    UpdateError,
+    _create_backup,
+    _validate_git_repository,
+)
 
 
 class CreateBackupTests(unittest.TestCase):
@@ -42,6 +46,17 @@ class CreateBackupTests(unittest.TestCase):
             remaining_backups = list(backup_directory.glob("bot-backup-*.zip"))
             self.assertEqual(len(remaining_backups), 10)
             self.assertNotIn(old_backups[0], remaining_backups)
+
+
+class ValidateGitRepositoryTests(unittest.TestCase):
+    def test_missing_dot_git_directory_is_reported_before_update(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository = Path(temporary_directory)
+
+            with self.assertRaises(UpdateError) as context:
+                _validate_git_repository("git", repository)
+
+            self.assertIn("brak katalogu .git", str(context.exception))
 
 
 if __name__ == "__main__":

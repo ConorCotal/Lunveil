@@ -86,6 +86,24 @@ def _run_git(git: str, repository: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
+def _validate_git_repository(git: str, repository: Path) -> None:
+    if not (repository / ".git").exists():
+        raise UpdateError(
+            f"Folder {repository} nie jest repozytorium Git (brak katalogu .git). "
+            "Uruchom bota z kopii pobranej przez Git."
+        )
+
+    try:
+        is_work_tree = _run_git(git, repository, "rev-parse", "--is-inside-work-tree")
+    except UpdateError as error:
+        raise UpdateError(
+            f"Folder {repository} nie jest dostępnym repozytorium Git: {error}"
+        ) from error
+
+    if is_work_tree != "true":
+        raise UpdateError(f"Folder {repository} nie jest repozytorium Git.")
+
+
 def _prune_backups(backup_directory: Path) -> None:
     backups = sorted(
         backup_directory.glob("bot-backup-*.zip"),
@@ -142,6 +160,7 @@ def _create_backup(repository: Path) -> Path:
 def _update_repository() -> UpdateResult:
     repository = Path(__file__).resolve().parents[2]
     git = _find_git_executable()
+    _validate_git_repository(git, repository)
     backup = _create_backup(repository)
 
     try:
