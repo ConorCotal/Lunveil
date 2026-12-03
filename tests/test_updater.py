@@ -2,10 +2,13 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import call, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, call, patch
 
 from cogs.Updater.module import (
     UpdateError,
+    UpdateResult,
+    Updater,
     _create_backup,
     _stash_local_changes,
     _validate_git_repository,
@@ -96,6 +99,35 @@ class StashLocalChangesTests(unittest.TestCase):
             "status",
             "--porcelain",
             "--untracked-files=no",
+        )
+
+
+class UpdateCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_defers_interaction_before_checking_owner(self):
+        events = []
+        bot = SimpleNamespace(
+            is_owner=AsyncMock(side_effect=lambda user: events.append("owner") or True)
+        )
+        interaction = SimpleNamespace(
+            user=object(),
+            response=SimpleNamespace(
+                defer=AsyncMock(side_effect=lambda **kwargs: events.append("defer"))
+            ),
+            followup=SimpleNamespace(send=AsyncMock()),
+        )
+        updater = Updater(bot)
+        result = UpdateResult("backup.zip", "commit", False, False)
+
+        with patch(
+            "cogs.Updater.module.asyncio.to_thread",
+            new=AsyncMock(return_value=result),
+        ):
+            await Updater.update_bot.callback(updater, interaction)
+
+        self.assertEqual(events[:2], ["defer", "owner"])
+        interaction.response.defer.assert_awaited_once_with(
+            ephemeral=True,
+            thinking=True,
         )
 
 

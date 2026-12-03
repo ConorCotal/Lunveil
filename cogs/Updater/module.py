@@ -265,21 +265,22 @@ class Updater(commands.Cog):
         description="Zrób kopię danych i pobierz aktualizację z GitHuba.",
     )
     async def update_bot(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+
         if not await self.bot.is_owner(interaction.user):
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Tylko właściciel bota może go aktualizować.",
                 ephemeral=True,
             )
             return
 
         if self._update_lock.locked():
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Aktualizacja już trwa.",
                 ephemeral=True,
             )
             return
 
-        await interaction.response.defer(ephemeral=True, thinking=True)
         async with self._update_lock:
             try:
                 result = await asyncio.to_thread(_update_repository)
