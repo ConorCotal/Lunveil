@@ -47,7 +47,7 @@ class VoicePresence(commands.Cog):
 
         try:
             await self._ensure_connected()
-        except (discord.DiscordException, OSError, ValueError):
+        except (discord.DiscordException, OSError, RuntimeError, ValueError):
             logger.exception(
                 "Could not connect to configured voice channel channel_id=%s",
                 config.Voice_Channel_ID,
@@ -74,7 +74,7 @@ class VoicePresence(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         try:
             await self._ensure_connected()
-        except (discord.DiscordException, OSError, ValueError):
+        except (discord.DiscordException, OSError, RuntimeError, ValueError):
             logger.exception(
                 "Voice command failed channel_id=%s user_id=%s",
                 config.Voice_Channel_ID,
