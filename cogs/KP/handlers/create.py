@@ -42,16 +42,24 @@ class CreateHandler:
         self.handlers.pending_kp_creations[interaction.user.id] = cooldown_time
         asyncio.create_task(self._clear_pending_kp(interaction.user.id, cooldown_time))
 
-        await interaction.response.send_modal(self.handlers.modals.set_kp_title_modal(interaction))
+        nick = interaction.user.display_name or interaction.user.global_name or interaction.user.name
+        title = f"KP - {nick}"[:100]
+        await self.create_kp_thread(interaction, title=title)
 
-    async def create_kp_thread(self, interaction: discord.Interaction):
+    async def create_kp_thread(self, interaction: discord.Interaction, title: str = None):
         log_action("creation_submitted", interaction)
         created_thread = None
         try:
             limit = 1
             kp_count = 0
-            modal_values = interaction.data.get("modal_values", {})
             user_role_ids = {role.id for role in interaction.user.roles}
+
+            if title is None:
+                modal_values = interaction.data.get("modal_values", {})
+                title = modal_values.get("set_kp_title")
+            if not title:
+                title = interaction.user.display_name or interaction.user.global_name or interaction.user.name
+            title = str(title)[:100]
 
             for _thread_id, _owner_id in self.handlers.repository.records_for_owner(interaction.user.id):
                 kp_count += 1
@@ -80,13 +88,16 @@ class CreateHandler:
                     current_count=kp_count,
                     limit=limit,
                 )
-                await interaction.response.send_message(
-                    config.KP.Messages.kp_limit_reached.format(limit=limit),
-                    ephemeral=True,
-                )
+                msg = config.KP.Messages.kp_limit_reached.format(limit=limit)
+                if interaction.response.is_done():
+                    await interaction.followup.send(msg, ephemeral=True)
+                else:
+                    await interaction.response.send_message(msg, ephemeral=True)
                 return
 
-            await interaction.response.defer(ephemeral=True)
+            if not interaction.response.is_done():
+                await interaction.response.defer(ephemeral=True)
+
             parent_channel = interaction.guild.get_channel(config.KP.Channel_ID)
             if parent_channel is None:
                 raise RuntimeError(f"KP parent channel not found: {config.KP.Channel_ID}")
@@ -116,7 +127,7 @@ class CreateHandler:
             if not isinstance(interaction.channel, discord.TextChannel):
                 raise RuntimeError("KP creation must be started from a text channel")
             created_thread = await interaction.channel.create_thread(
-                name=config.KP.Thread_Name.format(title=modal_values.get("set_kp_title")),
+                name=title,
                 type=discord.ChannelType.private_thread,
                 invitable=False,
             )
