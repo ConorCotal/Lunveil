@@ -10,12 +10,14 @@ from config.Manager import ConfigManager
 
 logger = logging.getLogger("bot.voice")
 config = ConfigManager()
+VOICE_STATE_RECHECK_DELAY = 10
 
 
 class VoicePresence(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self._connection_lock = asyncio.Lock()
+        self._voice_state_task = None
 
     async def _ensure_connected(self):
         channel_id = config.Voice_Channel_ID
@@ -60,7 +62,19 @@ class VoicePresence(commands.Cog):
     @commands.Cog.listener()
     async def on_voice_state_update(self, member, before, after):
         if self.bot.user is not None and member.id == self.bot.user.id:
-            await self._maintain_connection()
+            if self._voice_state_task is not None and not self._voice_state_task.done():
+                self._voice_state_task.cancel()
+            self._voice_state_task = asyncio.create_task(
+                self._recheck_after_voice_state_update()
+            )
+
+    async def _recheck_after_voice_state_update(self):
+        await asyncio.sleep(VOICE_STATE_RECHECK_DELAY)
+        await self._maintain_connection()
+
+    def cog_unload(self):
+        if self._voice_state_task is not None:
+            self._voice_state_task.cancel()
 
     @app_commands.command(name="voice", description="Dołącz do stałego kanału głosowego.")
     async def voice(self, interaction: discord.Interaction):

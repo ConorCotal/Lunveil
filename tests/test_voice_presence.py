@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -17,6 +18,7 @@ class VoicePresenceTests(unittest.IsolatedAsyncioTestCase):
         self.guild = SimpleNamespace(voice_client=None)
         self.channel = FakeVoiceChannel(self.guild)
         self.bot = SimpleNamespace(
+            user=SimpleNamespace(id=999),
             get_channel=lambda channel_id: self.channel,
             fetch_channel=AsyncMock(),
         )
@@ -63,6 +65,18 @@ class VoicePresenceTests(unittest.IsolatedAsyncioTestCase):
 
         voice_client.disconnect.assert_awaited_once_with(force=True)
         self.channel.connect.assert_awaited_once_with(reconnect=True)
+
+    async def test_voice_state_update_defers_reconnection_check(self):
+        self.cog._maintain_connection = AsyncMock()
+
+        with patch.object(module, "VOICE_STATE_RECHECK_DELAY", 0.01):
+            await self.cog.on_voice_state_update(self.bot.user, None, None)
+            await asyncio.sleep(0)
+            self.cog._maintain_connection.assert_not_awaited()
+
+            await asyncio.sleep(0.02)
+
+        self.cog._maintain_connection.assert_awaited_once_with()
 
 
 if __name__ == "__main__":
